@@ -1,0 +1,8 @@
+build/
+build-test/
+.vs/
+*.user
+*.log
+snapshots/
+PbMaximizer.vst3.zip
+shots/

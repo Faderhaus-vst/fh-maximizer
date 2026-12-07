@@ -1,0 +1,49 @@
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Tag und VERSION-Datei vergleichen
+        shell: pwsh
+        run: |
+          $v = (Get-Content VERSION -TotalCount 1).Trim()
+          if ("v$v" -ne "${{ github.ref_name }}") { throw "Tag ${{ github.ref_name }} passt nicht zu VERSION ($v)" }
+
+      - name: CMake konfigurieren
+        run: cmake -S . -B build -A x64
+
+      - name: Bauen
+        run: cmake --build build --config Release --parallel
+
+      - name: Messprogramm
+        run: build\PbMaximizerTest_artefacts\Release\PbMaximizerTest.exe
+
+      - name: Übersetzungen prüfen (keine fehlende Übersetzung)
+        run: build/PbMaximizerI18nTest_artefacts/Release/PbMaximizerI18nTest.exe
+
+      - name: Designsystem testen (WCAG-Kontraste, Schriftskala)
+        run: build/DesignSystemTest_artefacts/Release/DesignSystemTest.exe
+
+      - name: Release veröffentlichen
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          Compress-Archive -Path "build/PbMaximizer_artefacts/Release/VST3/FH Maximizer.vst3" -DestinationPath FHMaximizer.vst3.zip
+          git fetch --force origin "refs/tags/${{ github.ref_name }}:refs/tags/${{ github.ref_name }}"
+          $notes = (git tag -l --format='%(contents)' "${{ github.ref_name }}") -join "`n"
+          if ([string]::IsNullOrWhiteSpace($notes)) { $notes = "FH Maximizer ${{ github.ref_name }}" }
+          Set-Content -Path notes.md -Value $notes -Encoding utf8
+          gh release create "${{ github.ref_name }}" FHMaximizer.vst3.zip --title "FH Maximizer ${{ github.ref_name }}" --notes-file notes.md

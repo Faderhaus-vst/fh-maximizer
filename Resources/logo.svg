@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+  <!-- PB-Logo-Muster: dunkle Kachel, Strich-Symbol in der Plugin-Farbe (Strich 12, runde Enden).
+       PB Maximizer: Ceiling-Linie oben, darunter Balken, die bis an die Decke gedrückt werden. -->
+  <rect x="4" y="4" width="248" height="248" rx="56" fill="#111111"/>
+  <rect x="4.5" y="4.5" width="247" height="247" rx="55.5" fill="none" stroke="#ffffff" stroke-opacity="0.08"/>
+  <g fill="none" stroke="#ff7a2f" stroke-width="12" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M60 72 H196"/>
+    <path d="M76 188 V100"/>
+    <path d="M106 188 V96"/>
+    <path d="M136 188 V108"/>
+    <path d="M166 188 V96"/>
+    <path d="M196 188 V104"/>
+  </g>
+</svg>
