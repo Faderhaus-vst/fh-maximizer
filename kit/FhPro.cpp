@@ -1612,7 +1612,9 @@ namespace pb::pro
         {
             if (! editor.processor.showsLatency())
                 return bypassBox().withWidth (0.0f).translated (-10.0f, 0.0f);
-            const float w = std::ceil (textWidth (font (11.5f, Weight::semiBold, 0.0f, true), latencyText) + 18.0f);
+            // Feste Breite (Platz für "888.8 ms"), sonst verschiebt eine längere Latenz die ganze Kopfzeile
+            const auto f = font (11.5f, Weight::semiBold, 0.0f, true);
+            const float w = std::ceil (jmax (textWidth (f, "888.8 ms"), textWidth (f, latencyText)) + 18.0f);
             return { bypassBox().getX() - 10.0f - w, 13.0f, w, 22.0f };
         }
         Rectangle<float> redoBox() const       { return { latencyBox().getX() - 10.0f - 28.0f, 10.0f, 28.0f, 28.0f }; }
