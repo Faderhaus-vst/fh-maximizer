@@ -14,7 +14,9 @@
 
 #include "FhPro.h"
 #include "MaximizerDsp.h"
+#include "FhSmooth.h"
 #include <functional>
+#include <memory>
 #include <vector>
 
 namespace mxui
@@ -84,7 +86,7 @@ namespace mxui
         {
             frames.resize (numFrames);
             spectrumRing.assign ((size_t) fftSize * 2, {});
-            smoothed.assign ((size_t) fftSize / 2, -140.0f);
+            smoothed.reset (fftSize / 2, -140.0f);
             fftData.assign ((size_t) fftSize * 2, 0.0f);
             for (int k = 0; k < 3; ++k)
                 splits.push_back (std::make_unique<pro::ParamRef> (p, "xover" + juce::String (k + 1)));
@@ -112,8 +114,8 @@ namespace mxui
             }
             for (auto& s : demo.spectrum)
                 pushSpectrum (s);
-            for (int k = 0; k < 40; ++k)
-                computeSpectrum (demo.spectrumRate);
+            computeSpectrum (demo.spectrumRate);
+            smoothed.snap();
             shortTerm = demo.shortTerm;
             integrated = demo.integrated;
             tpMax = demo.truePeak;
@@ -123,6 +125,13 @@ namespace mxui
             for (int k = 0; k < MaximizerDsp::maxBands; ++k)
                 bandGr[k] = demo.bandGr[k];
             frozen = true;   // Editor-Bild: Messwerte nicht vom (stillen) Plugin-DSP überschreiben
+        }
+
+        /** Je Bild: das Spektrum läuft weich auf die letzten Messwerte zu. */
+        void advance (double dt)
+        {
+            if (! frozen && smoothed.advance (dt, 35.0f, 200.0f))
+                repaint (14, 208, 642, 86);
         }
 
         /** 30 Hz: Daten vom DSP abholen. */
@@ -199,8 +208,7 @@ namespace mxui
             }
 
             juce::Path grFill, grLine, upFill, upLine;
-            grFill.startNewSubPath (14.0f, C);
-            upFill.startNewSubPath (14.0f, C);
+            std::vector<juce::Point<float>> grPts, upPts;
             float grTop = C, upBottom = C;
             for (int k = 0; k < numFrames; ++k)
             {
@@ -208,13 +216,19 @@ namespace mxui
                 const float x = 14.0f + (float) k / (float) (numFrames - 1) * 642.0f;
                 const float yg = C - juce::jlimit (0.0f, 11.5f, f.gr) * K;
                 const float yu = C + juce::jlimit (0.0f, 10.0f, f.up) * K;
-                grFill.lineTo (x, yg);
-                upFill.lineTo (x, yu);
-                if (k == 0) { grLine.startNewSubPath (x, yg); upLine.startNewSubPath (x, yu); }
-                else        { grLine.lineTo (x, yg); upLine.lineTo (x, yu); }
+                grPts.push_back ({ x, yg });
+                upPts.push_back ({ x, yu });
                 grTop = juce::jmin (grTop, yg);
                 upBottom = juce::jmax (upBottom, yu);
             }
+            const auto build = [] (const std::vector<juce::Point<float>>& pts, juce::Path& line, juce::Path& fill)
+            {
+                pb::smooth::addCurve (line, pts);
+                fill.startNewSubPath (14.0f, C);
+                pb::smooth::addCurve (fill, pts, false);
+            };
+            build (grPts, grLine, grFill);
+            build (upPts, upLine, upFill);
             grFill.lineTo (656.0f, C);
             grFill.closeSubPath();
             upFill.lineTo (656.0f, C);
@@ -277,26 +291,28 @@ namespace mxui
                 juce::Path spec;
                 spec.startNewSubPath (14.0f, 294.0f);
                 const double binHz = spectrumRate / fftSize;
-                for (int i = 0; i <= 160; ++i)
                 {
-                    // tiefe Frequenzen: zwischen den FFT-Bins interpolieren, hohe: Maximum der Bins im Abschnitt
-                    const float f0 = 20.0f * std::pow (1000.0f, (float) i / 160.0f);
-                    const float f1 = 20.0f * std::pow (1000.0f, (float) (i + 1) / 160.0f);
-                    const float pos = juce::jlimit (1.0f, (float) (fftSize / 2 - 2), f0 / (float) binHz);
-                    const int b0 = (int) pos;
-                    const float frac = pos - (float) b0;
-                    float db = smoothed[(size_t) b0] * (1.0f - frac) + smoothed[(size_t) b0 + 1] * frac;
-                    const int b1 = juce::jlimit (b0, fftSize / 2 - 1, (int) std::floor (f1 / binHz));
-                    for (int b = b0 + 1; b <= b1; ++b)
-                        db = juce::jmax (db, smoothed[(size_t) b]);
-                    spec.lineTo (bx (f0), sy (db));
+                    // tiefe Frequenzen: weiche Kurve durch die FFT-Bins, hohe: Maximum der Bins im Abschnitt, dann geglättet
+                    constexpr int n = 320;
+                    std::vector<float> db ((size_t) n + 1), scratch;
+                    std::vector<juce::Point<float>> pts;
+                    const float half = std::pow (1000.0f, 0.5f / (float) n);
+                    for (int i = 0; i <= n; ++i)
+                    {
+                        const float bin = 20.0f * std::pow (1000.0f, (float) i / (float) n) / (float) binHz;
+                        db[(size_t) i] = pb::smooth::peakAt (smoothed.data(), smoothed.size(), juce::jmax (1.0f, bin), bin / half, bin * half);
+                    }
+                    pb::smooth::gaussian (db, 2.2f, scratch);
+                    for (int i = 0; i <= n; ++i)
+                        pts.push_back ({ 14.0f + 642.0f * (float) i / (float) n, sy (db[(size_t) i]) });
+                    pb::smooth::addCurve (spec, pts, false);
                 }
                 spec.lineTo (656.0f, 294.0f);
                 spec.closeSubPath();
                 g.setColour (look.dark ? juce::Colour (154, 163, 174).withAlpha (0.14f) : juce::Colour (90, 98, 110).withAlpha (0.12f));
                 g.fillPath (spec);
                 g.setColour (look.dark ? juce::Colour (200, 206, 214).withAlpha (0.4f) : juce::Colour (60, 66, 74).withAlpha (0.35f));
-                g.strokePath (spec, juce::PathStrokeType (1.1f));
+                g.strokePath (spec, juce::PathStrokeType (1.1f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
             }
             const auto sf = pro::font (10.0f, pro::Weight::semiBold, 0.0f, true);
             const std::pair<float, const char*> scale[] = { { 50.0f, "50" }, { 100.0f, "100" }, { 200.0f, "200" }, { 500.0f, "500" },
@@ -600,12 +616,10 @@ namespace mxui
             std::fill (fftData.begin() + fftSize, fftData.end(), 0.0f);
             window.multiplyWithWindowingTable (fftData.data(), (size_t) fftSize);
             fft.performFrequencyOnlyForwardTransform (fftData.data());
-            for (int b = 1; b < fftSize / 2; ++b)
+            smoothed.feed ([this] (int b)
             {
-                const float db = juce::Decibels::gainToDecibels (fftData[(size_t) b] * (4.0f / fftSize), -140.0f);
-                auto& v = smoothed[(size_t) b];
-                v = db > v ? v + 0.6f * (db - v) : v + 0.15f * (db - v);
-            }
+                return b == 0 ? -140.0f : juce::Decibels::gainToDecibels (fftData[(size_t) b] * (4.0f / fftSize), -140.0f);
+            });
         }
 
         juce::AudioProcessorValueTreeState& params;
@@ -617,7 +631,8 @@ namespace mxui
         juce::dsp::FFT fft;
         juce::dsp::WindowingFunction<float> window;
         std::vector<MaximizerDsp::SpectrumSample> spectrumRing;
-        std::vector<float> fftData, smoothed;
+        std::vector<float> fftData;
+        pb::smooth::SmoothValues smoothed;
         int ringPos = 0;
         double spectrumRate = 48000.0;
 
@@ -931,6 +946,7 @@ namespace mxui
 
             layoutContent();
             tick();
+            clock = std::make_unique<pb::smooth::FrameClock> (display, [this] (double dt) { display.advance (dt); });
         }
 
         ~Editor() override
@@ -1066,5 +1082,6 @@ namespace mxui
         std::atomic<bool> gainGesture { false }, gesturePending { false };
         float lastGain = 0.0f;
         int lastMode = -1, failTicks = 0;
+        std::unique_ptr<pb::smooth::FrameClock> clock;   // zuletzt: wird zuerst gelöscht
     };
 }
