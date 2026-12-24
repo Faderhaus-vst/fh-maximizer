@@ -60,6 +60,8 @@ namespace pb
                                              "Presets: Klick öffnet die Liste, Speichern und eigene Presets" },
                 { "preset.save",             "Save",                                     "Speichern" },
                 { "preset.saveAs",           "Save as …",                                "Speichern unter …" },
+                { "preset.save.tip",         "Save preset (Ctrl+S)",                     "Preset speichern (Strg+S)" },
+                { "preset.save.tip.mac",     "Save preset (Cmd+S)",                      "Preset speichern (Cmd+S)" },
                 { "preset.delete",           "Delete user preset …",                     "Eigenes Preset löschen …" },
                 { "preset.openFolder",       "Open preset folder",                       "Preset-Ordner öffnen" },
                 { "preset.delete.title",     "Delete preset",                            "Preset löschen" },

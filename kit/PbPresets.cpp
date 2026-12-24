@@ -504,20 +504,24 @@ namespace pb
             menu.addSubMenu (tr (userCategory), userMenu, true, nullptr, manager.currentIsUser());
 
         // Aktionen mit Symbol (Raster 20 x 20) in textLabel: Speichern (Diskette), Löschen, Ordner (§6.9)
-        const auto action = [&menu] (int id, const String& text, const char* svgPath, bool enabled)
+        const auto action = [&menu] (int id, const String& text, const char* svgPath, bool enabled, const KeyPress& key = {})
         {
             PopupMenu::Item item (text);
             item.itemID = id;
             item.isEnabled = enabled;
+            if (key.isValid())
+                item.shortcutKeyDescription = key.getTextDescriptionWithIcons();
             item.image = std::make_unique<DrawablePath>();
             static_cast<DrawablePath*> (item.image.get())->setPath (Drawable::parseSVGPath (svgPath));
             menu.addItem (std::move (item));
         };
         const char* const disk = "M4 4h10l2 2v10H4z M7 4v4h6V4 M7 16v-5h6v5";
         menu.addSeparator();
+        // Die Speichern-Taste (save()) steht an dem Eintrag, den sie gerade auslöst
+        const bool overwrites = manager.currentIsUser() && manager.isModified();
         if (manager.currentIsUser())
-            action (saveId, tr ("preset.save"), disk, manager.isModified());
-        action (saveAsId, tr ("preset.saveAs"), disk, true);
+            action (saveId, tr ("preset.save"), disk, manager.isModified(), overwrites ? saveShortcut : KeyPress());
+        action (saveAsId, tr ("preset.saveAs"), disk, true, overwrites ? KeyPress() : saveShortcut);
         if (manager.currentIsUser())
             action (deleteId, tr ("preset.delete"), "M5 6h10 M8 6V4h4v2 M6.5 6l1 10h5l1-10", true);
         action (folderId, tr ("preset.openFolder"), "M3 6h5l2 2h7v8H3z", true);
@@ -532,7 +536,7 @@ namespace pb
             auto* self = *locked;
             auto& m = self->manager;
             if (result == saveId)
-                m.saveUser (m.getCurrentName());
+                self->save();
             else if (result == saveAsId)
                 self->saveAs();
             else if (result == deleteId)
@@ -555,6 +559,16 @@ namespace pb
             else if (isPositiveAndBelow (result - 1, (int) entries.size()))
                 m.load (entries[(size_t) (result - 1)]);
         });
+    }
+
+    void PresetMenu::save()
+    {
+        if (dialog != nullptr)
+            return;
+        if (manager.currentIsUser() && manager.isModified())
+            manager.saveUser (manager.getCurrentName());
+        else
+            saveAs();
     }
 
     void PresetMenu::saveAs()

@@ -563,30 +563,42 @@ namespace pb::pro
     //==============================================================================
     class Editor;
 
-    /** Preset-Leiste der Kopfzeile: Pfeil zurück, Kapsel 250 x 30 (öffnet die Liste), Pfeil vor. */
+    /** Strg+S (macOS Cmd+S): Preset speichern. */
+    bool isSaveShortcut (const juce::KeyPress&);
+
+    /** Preset-Leiste der Kopfzeile: Pfeil zurück, Kapsel 216 x 30 (öffnet die Liste), Pfeil vor, Speichern-Symbol.
+        Gesamtbreite wie bisher (326), damit nichts in der Kopfzeile verrutscht. */
     class PresetCapsule : public juce::Component,
                           public juce::SettableTooltipClient,
                           private juce::Timer
     {
     public:
         PresetCapsule (PresetManager&, Session&);
-        static constexpr int arrowW = 28, capsuleW = 250, capsuleH = 30, gap = 10;
-        static constexpr int width = 2 * (arrowW + gap) + capsuleW;
+        static constexpr int arrowW = 28, capsuleW = 216, capsuleH = 30, gap = 10, saveW = 28, saveGap = 6;
+        static constexpr int width = 2 * (arrowW + gap) + capsuleW + saveGap + saveW;
 
         void paint (juce::Graphics&) override;
         void mouseUp (const juce::MouseEvent&) override;
         void mouseMove (const juce::MouseEvent&) override    { repaint(); }
         void mouseExit (const juce::MouseEvent&) override    { repaint(); }
+        juce::String getTooltip() override;
         void showMenu();
+
+        /** Speichern-Symbol und Strg+S: eigenes, geändertes Preset überschreiben, sonst "Speichern unter …". */
+        void save();
 
     private:
         void timerCallback() override;
         juce::Rectangle<float> capsule() const;
+        juce::Rectangle<float> prevBox() const;
+        juce::Rectangle<float> nextBox() const;
+        juce::Rectangle<float> saveBox() const;
         PresetManager& manager;
         Session& session;
         PresetMenu menu;
         juce::String shown;
         bool shownModified = false, open = false;
+        juce::uint32 lastSave = 0;
         juce::Component::SafePointer<PresetCapsule> self { this };
     };
 
@@ -629,6 +641,11 @@ namespace pb::pro
 
         void resized() override;
         void paint (juce::Graphics&) override;
+        /** Strg+S/Cmd+S speichert das Preset (nicht, wenn der Editor in einem anderen steckt, z.B. FH Kette). */
+        bool keyPressed (const juce::KeyPress&) override;
+
+        /** Wie das Speichern-Symbol der Kopfzeile (für eigene Tasten/Menüs). */
+        void savePreset();
 
     protected:
         /** Inhalt neu anordnen (nach Sprachwechsel, Bypass) - Design-Pixel. Standard: nichts. */

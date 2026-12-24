@@ -1482,17 +1482,60 @@ namespace pb::pro
     //==============================================================================
     // PresetCapsule
 
+    bool isSaveShortcut (const KeyPress& k)
+    {
+        return k == KeyPress ('s', ModifierKeys::commandModifier, 0);
+    }
+
     PresetCapsule::PresetCapsule (PresetManager& m, Session& s) : manager (m), session (s), menu (m, *this)
     {
+        menu.setSaveShortcut (KeyPress ('s', ModifierKeys::commandModifier, 0));
         setTooltipKey (*this, "preset.bar.tip");
         startTimerHz (8);
         timerCallback();
     }
 
+    // Von links: Pfeil zurück, Abstand, Kapsel, Abstand, Pfeil vor, kleiner Abstand, Speichern
+    Rectangle<float> PresetCapsule::prevBox() const
+    {
+        return { 0.0f, (float) getHeight() * 0.5f - 14.0f, (float) arrowW, 28.0f };
+    }
+
+    Rectangle<float> PresetCapsule::nextBox() const
+    {
+        return prevBox().withX ((float) (arrowW + gap + capsuleW + gap));
+    }
+
+    Rectangle<float> PresetCapsule::saveBox() const
+    {
+        return prevBox().withWidth ((float) saveW).withX ((float) (getWidth() - saveW));
+    }
+
     Rectangle<float> PresetCapsule::capsule() const
     {
-        return Rectangle<float> ((float) (arrowW + gap), 0.0f, (float) capsuleW, (float) capsuleH)
-                   .withCentre ({ (float) getWidth() * 0.5f, (float) getHeight() * 0.5f });
+        return { (float) (arrowW + gap), (float) getHeight() * 0.5f - (float) capsuleH * 0.5f, (float) capsuleW, (float) capsuleH };
+    }
+
+    String PresetCapsule::getTooltip()
+    {
+        if (saveBox().contains (getMouseXYRelative().toFloat()))
+           #if JUCE_MAC
+            return tr ("preset.save.tip.mac");
+           #else
+            return tr ("preset.save.tip");
+           #endif
+        return SettableTooltipClient::getTooltip();
+    }
+
+    void PresetCapsule::save()
+    {
+        // Tastenwiederholung / Doppelklick: nicht erst überschreiben und gleich danach "Speichern unter" öffnen
+        const auto now = Time::getMillisecondCounter();
+        if (lastSave != 0 && now - lastSave < 500)
+            return;
+        lastSave = now;
+        menu.save();
+        repaint();
     }
 
     void PresetCapsule::timerCallback()
@@ -1513,11 +1556,10 @@ namespace pb::pro
         const auto& T = look.tokens();
         const auto mouse = getMouseXYRelative().toFloat();
         const bool over = isMouseOver();
-        const float cy = (float) getHeight() * 0.5f;
 
         for (bool right : { false, true })
         {
-            const auto box = Rectangle<float> (right ? (float) getWidth() - (float) arrowW : 0.0f, cy - 14.0f, (float) arrowW, 28.0f);
+            const auto box = right ? nextBox() : prevBox();
             if (over && box.contains (mouse))
             {
                 g.setColour (T.ctrl);
@@ -1529,6 +1571,23 @@ namespace pb::pro
             else       { p.startNewSubPath (a.getX() + 7.5f, a.getY() + 2.5f); p.lineTo (a.getX() + 4.0f, a.getY() + 6.0f); p.lineTo (a.getX() + 7.5f, a.getY() + 9.5f); }
             g.setColour (T.muted);
             strokeRound (g, p, 1.6f);
+        }
+
+        // Speichern: Diskette im Strichstil der Kopfzeile (Symbol 14 im Raster 16), muted, Hover in Akzent
+        {
+            const auto box = saveBox();
+            const bool hot = over && box.contains (mouse);
+            if (hot)
+            {
+                g.setColour (T.ctrl);
+                g.fillRoundedRectangle (box, 6.0f);
+            }
+            const auto ic = box.withSizeKeepingCentre (14.0f, 14.0f);
+            Path disk = Drawable::parseSVGPath ("M3 2.5h8l2.5 2.5v7.5a1 1 0 0 1-1 1h-9a1 1 0 0 1-1-1v-9a1 1 0 0 1 1-1z"
+                                                "M5.5 2.5v3h4.5v-3M5 13.5v-4h6v4");
+            disk.applyTransform (AffineTransform::scale (14.0f / 16.0f).translated (ic.getX(), ic.getY()));
+            g.setColour (hot ? look.acc() : T.muted);
+            g.strokePath (disk, PathStrokeType (1.6f, PathStrokeType::curved, PathStrokeType::rounded));
         }
 
         const auto c = capsule();
@@ -1554,8 +1613,10 @@ namespace pb::pro
             return;
         if (e.position.x < (float) arrowW)
             session.perform ([this] { manager.step (-1); });
-        else if (e.position.x > (float) (getWidth() - arrowW))
+        else if (nextBox().contains (e.position))
             session.perform ([this] { manager.step (+1); });
+        else if (saveBox().contains (e.position))
+            save();
         else if (capsule().contains (e.position))
             showMenu();
     }
@@ -2018,7 +2079,23 @@ namespace pb::pro
         setSize (w, w * designH / designW);
         timerCallback();
         startTimerHz (30);
+
+        // Tastatur (Strg+S): Klicks irgendwo im Editor holen den Fokus hierher, Tasten aus Kindern steigen auf
+        setWantsKeyboardFocus (true);
     }
+
+    bool Editor::keyPressed (const KeyPress& key)
+    {
+        // In der FH Kette steckt der Editor in einem anderen: dort speichert die Kette ihr eigenes Preset
+        if (isSaveShortcut (key) && findParentComponentOfClass<AudioProcessorEditor>() == nullptr)
+        {
+            savePreset();
+            return true;
+        }
+        return false;
+    }
+
+    void Editor::savePreset()   { root->header.presets.save(); }
 
     Editor::~Editor()
     {
